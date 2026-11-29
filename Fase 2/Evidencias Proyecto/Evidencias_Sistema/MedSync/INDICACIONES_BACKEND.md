@@ -174,3 +174,7 @@ Catálogo y precios base pertenecen a Core y solo los administra `SUPER_ADMIN`. 
 ## Estabilización de prestaciones y pagos · 22-11-2026
 
 Una prestación local antigua sin categoría permanece visible y ADMIN puede clasificarla antes de vincularla. Un vínculo exige la misma categoría local y global; ambos lados rechazan cambios que lo invaliden. El profesional solo registra prestaciones de la especialidad de la cita, salvo un examen marcado explícitamente como compartido. `DIAGNOSIS` es una prestación diagnóstica cobrable, no el diagnóstico clínico de una ficha. Los abonos manuales exigen una clave UUID por operación para reconocer reintentos; repetir la misma operación devuelve el pago original. Ver `ESTABILIZACION_2026_11_22.md`.
+
+## Aviso por correo de cobro · 28-11-2026
+
+El backend crea un aviso Center único al pasar un cargo a `CHARGED` (cobro directo o confirmación de indicación). Tras confirmar la transacción, intenta enviarlo al correo de la ficha local; una falla del servidor de correo no deshace el cargo y el comando programado reintenta. La API no recibe destinatario ni centro para este envío. No se envía por una mera indicación ni por registrar un abono. Configuración y operación: `medsync_backend/README.md`.
