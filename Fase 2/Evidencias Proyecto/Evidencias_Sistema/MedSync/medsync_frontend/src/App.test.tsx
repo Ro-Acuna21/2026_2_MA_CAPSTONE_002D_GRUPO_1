@@ -92,6 +92,20 @@ describe('navegación por roles con sesión Laravel', () => {
     expect(screen.getByRole('link', { name: /Ir al acceso de plataforma/i }).getAttribute('href')).toBe('/plataforma/acceso')
   })
 
+  it('vuelve al selector de centros al cerrar la sesión clínica', async () => {
+    const api = stubLaravelApi({ session: backendUser('PACIENTE', 'clinica-horizonte') })
+    open('/centro/clinica-horizonte')
+    fireEvent.click(await screen.findByRole('button', { name: 'Cerrar sesión' }))
+    expect(await screen.findByRole('heading', { name: '¿A qué centro deseas ingresar?' })).toBeDefined()
+    expect(api.requests.filter((request) => request.path === '/api/logout')).toHaveLength(1)
+  })
+
+  it('permite elegir otro centro desde el acceso contextual', async () => {
+    stubLaravelApi({ centers: [centers[0]] })
+    open('/centro/clinica-horizonte/ingresar')
+    expect((await screen.findByRole('link', { name: 'Elegir otro centro' })).getAttribute('href')).toBe('/ingresar')
+  })
+
   it('redirige a ADMIN hacia configuración y oculta rutas operativas', async () => {
     stubLaravelApi({ session: backendUser('ADMIN', 'clinica-horizonte') })
     open('/centro/clinica-horizonte/citas')

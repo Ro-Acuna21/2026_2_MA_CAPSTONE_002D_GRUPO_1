@@ -1,16 +1,15 @@
 import { BarChart3, Building2, CalendarDays, ChevronRight, CircleDollarSign, ClipboardPlus, CreditCard, LayoutDashboard, LogOut, Menu, Settings2, Stethoscope, UserRound, Users, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { roleNames } from '@/domain/types'
 import { cn } from '@/lib/utils'
 import { useClinic } from '@/state/clinic-store'
 import { Logo } from './logo'
 import { Button } from './ui/button'
 import { useCenterPath } from '@/lib/tenant'
-import { sanctum } from '@/services/http'
 
 export function AppLayout() {
-  const { user, organization, logout } = useClinic(); const [open, setOpen] = useState(false); const centerPath = useCenterPath()
+  const { user, organization, logout } = useClinic(); const [open, setOpen] = useState(false); const centerPath = useCenterPath(); const navigate = useNavigate()
   const roleLinks = user?.role === 'SUPER_ADMIN' ? [{ to: '/plataforma', label: 'Comercial / Suscripciones', icon: Building2 }, { to: '/plataforma/reportes', label: 'Reportes generales', icon: BarChart3 }, { to: '/plataforma/planes', label: 'Planes', icon: CreditCard }, { to: '/plataforma/solicitudes', label: 'Solicitudes comerciales', icon: ClipboardPlus }, { to: '/plataforma/especialidades', label: 'Especialidades globales', icon: Stethoscope }, { to: '/plataforma/prestaciones', label: 'Prestaciones y precios base', icon: CircleDollarSign }]
     : user?.role === 'ADMIN' ? [{ to: '/administracion', label: 'Administración del centro', icon: Settings2 }, { to: '/cobros', label: 'Cobros de pacientes', icon: CircleDollarSign }, { to: '/comercial', label: 'Comercial / Finanzas', icon: CircleDollarSign }, { to: '/reportes-comerciales', label: 'Reportes comerciales', icon: BarChart3 }, { to: '/resultados', label: 'Tipos de informes', icon: ClipboardPlus }, { to: '/reportes', label: 'Reportes generales', icon: BarChart3 }]
     : user?.role === 'RECEPCIONISTA' ? [{ to: '/', label: 'Inicio', icon: LayoutDashboard }, { to: '/citas', label: 'Agenda', icon: CalendarDays }, { to: '/reservar', label: 'Reservar hora', icon: ClipboardPlus }, { to: '/pacientes', label: 'Pacientes', icon: Users }, { to: '/cobros', label: 'Cobros de pacientes', icon: CircleDollarSign }, ...(user.permissions.includes('results.upload') ? [{ to: '/resultados', label: 'Cargar informes', icon: ClipboardPlus }] : [])]
@@ -18,13 +17,10 @@ export function AppLayout() {
     : [{ to: '/', label: 'Inicio', icon: LayoutDashboard }, { to: '/citas', label: 'Mis citas', icon: CalendarDays }, { to: '/reservar', label: 'Reservar hora', icon: ClipboardPlus }, { to: '/resultados', label: 'Mis informes y resultados', icon: ClipboardPlus }, { to: '/perfil', label: 'Mis datos', icon: UserRound }]
   const links = user?.role === 'SUPER_ADMIN' ? roleLinks : roleLinks.map((link) => ({ ...link, to: centerPath(link.to) }))
   useEffect(() => { document.title = user?.role === 'SUPER_ADMIN' ? 'Plataforma · MedSync' : `${organization?.name ?? 'Portal médico'} · MedSync` }, [organization?.name, user?.role])
-  // Además de cerrar la sesión mock, avisa al backend real (solo aplica si
-  // había una sesión real iniciada en clinica-horizonte vía login/registro).
   const handleLogout = () => {
-    if (organization?.slug === 'clinica-horizonte') {
-      sanctum.logout().catch((err) => console.warn('Backend real: no fue posible cerrar sesión ahí.', err))
-    }
-    logout()
+    const destination = user?.role === 'SUPER_ADMIN' ? '/plataforma/acceso' : '/ingresar'
+    navigate(destination, { replace: true })
+    void logout()
   }
   return <div className="min-h-screen bg-background lg:pl-64">
     <Button variant="outline" size="icon" className="fixed left-4 top-4 z-40 bg-card lg:hidden" onClick={() => setOpen(!open)}>{open ? <X /> : <Menu />}</Button>
