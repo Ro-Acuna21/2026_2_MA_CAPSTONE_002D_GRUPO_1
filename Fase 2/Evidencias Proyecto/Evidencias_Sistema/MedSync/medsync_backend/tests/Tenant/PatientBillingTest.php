@@ -1,5 +1,6 @@
 <?php
 
+use App\Mail\ChargeRegisteredMail;
 use App\Models\Core\CenterUser;
 use App\Models\Core\MedicalCenter;
 use App\Models\Core\PlatformService;
@@ -7,6 +8,7 @@ use App\Models\Core\PlatformServicePrice;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 
 function prepareBillingTenant(string $path): void
@@ -25,6 +27,7 @@ function prepareBillingTenant(string $path): void
     (require database_path('migrations/center/2026_11_20_000001_link_services_and_allocate_payments.php'))->up();
     (require database_path('migrations/center/2026_11_22_000002_add_shared_exam_to_services.php'))->up();
     (require database_path('migrations/center/2026_11_22_000003_add_payment_idempotency.php'))->up();
+    (require database_path('migrations/center/2026_11_28_000001_create_charge_email_notifications.php'))->up();
     $now = now();
     DB::connection('center')->table('patients')->insert(['id'=>1,'first_name'=>'Ana','last_name'=>'Soto','rut'=>'12345678-5','created_at'=>$now,'updated_at'=>$now]);
     DB::connection('center')->table('professionals')->insert([['id'=>1,'first_name'=>'Dra','last_name'=>'Uno','created_at'=>$now,'updated_at'=>$now], ['id'=>2,'first_name'=>'Dr','last_name'=>'Dos','created_at'=>$now,'updated_at'=>$now]]);
@@ -50,6 +53,72 @@ beforeEach(function () {
     $this->reception = billingActor($this->center, 'RECEPCIONISTA');
     $this->admin = billingActor($this->center, 'ADMIN');
     $this->patient = billingActor($this->center, 'PACIENTE', null, 1);
+});
+
+it('sends one email to the patient when a direct charge is created', function () {
+    Mail::fake();
+    $this->actingAs($this->professional, 'sanctum')->withHeader('Origin', 'http://localhost:3000')
+        ->withSession(['active_medical_center_id' => $this->center->id]);
+
+    $id = $this->postJson('/api/v1/appointments/1/charges', ['service_id' => 2])
+        ->assertCreated()->json('data.id');
+    $this->postJson('/api/v1/appointments/1/charges', ['service_id' => 2])->assertUnprocessable();
+
+    Mail::assertSentCount(1);
+    Mail::assertSent(ChargeRegisteredMail::class, fn ($mail) => $mail->hasTo($this->patient->email)
+        && $mail->centerName === 'Centro Cobros' && $mail->amountClp === 10000);
+    expect(Mail::sent(ChargeRegisteredMail::class)->first()->render())
+        ->toContain('10.000 CLP', 'Este aviso no confirma un pago');
+    expect(DB::connection('center')->table('charge_email_notifications')->where('care_indication_id', $id)->value('status'))
+        ->toBe('SENT');
+});
+
+it('notifies only when an indication becomes a charge and keeps failed sends for retry', function () {
+    Mail::shouldReceive('to')->once()->andThrow(new RuntimeException('SMTP unavailable'));
+    $session = ['active_medical_center_id' => $this->center->id];
+    $this->actingAs($this->professional, 'sanctum')->withHeader('Origin', 'http://localhost:3000')->withSession($session);
+    $id = $this->postJson('/api/v1/appointments/1/indications', ['service_id' => 2])
+        ->assertCreated()->json('data.id');
+    $this->actingAs($this->reception, 'sanctum')->withSession($session);
+    $this->postJson("/api/v1/billing/indications/{$id}/confirm")->assertOk();
+    $this->postJson("/api/v1/billing/indications/{$id}/confirm")->assertUnprocessable();
+    expect(DB::connection('center')->table('charge_email_notifications')->where('care_indication_id', $id)->value('status'))
+        ->toBe('PENDING');
+
+    app()->forgetInstance('mail.manager');
+    Mail::clearResolvedInstance('mail.manager');
+    Mail::fake();
+    DB::connection('center')->table('charge_email_notifications')->where('care_indication_id', $id)
+        ->update(['next_attempt_at' => now()->subMinute()]);
+    $this->artisan('medsync:send-charge-emails')->assertSuccessful();
+    Mail::assertSentCount(1);
+    expect(DB::connection('center')->table('charge_email_notifications')->where('care_indication_id', $id)->value('status'))
+        ->toBe('SENT');
+});
+
+it('keeps email pending with a log mailer without blocking the charge', function () {
+    config(['mail.default' => 'log']);
+    Mail::fake();
+    $this->actingAs($this->professional, 'sanctum')->withHeader('Origin', 'http://localhost:3000')
+        ->withSession(['active_medical_center_id' => $this->center->id]);
+    $id = $this->postJson('/api/v1/appointments/1/charges', ['service_id' => 2])
+        ->assertCreated()->json('data.id');
+    Mail::assertNothingSent();
+    expect(DB::connection('center')->table('charge_email_notifications')->where('care_indication_id', $id)->value('status'))
+        ->toBe('PENDING');
+});
+
+it('does not send a charge email without a valid address', function () {
+    Mail::fake();
+    DB::connection('center')->table('patients')->where('id', 1)->update(['email' => 'invalid']);
+    $this->actingAs($this->professional, 'sanctum')->withHeader('Origin', 'http://localhost:3000')
+        ->withSession(['active_medical_center_id' => $this->center->id]);
+    $id = $this->postJson('/api/v1/appointments/1/charges', ['service_id' => 2])
+        ->assertCreated()->json('data.id');
+
+    Mail::assertNothingSent();
+    expect(DB::connection('center')->table('charge_email_notifications')->where('care_indication_id', $id)->value('status'))
+        ->toBe('SKIPPED');
 });
 
 it('lets the assigned professional charge directly and tracks a partial then full payment per charge', function () {

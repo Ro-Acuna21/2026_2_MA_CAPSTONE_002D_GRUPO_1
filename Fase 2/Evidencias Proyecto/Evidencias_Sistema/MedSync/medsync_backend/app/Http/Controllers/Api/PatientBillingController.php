@@ -7,16 +7,23 @@ use App\Models\Center\Appointment;
 use App\Models\Center\Patient;
 use App\Models\Center\Service;
 use App\Services\Billing\EffectiveServicePrice;
+use App\Services\Billing\ChargeEmailNotifier;
 use App\Support\TenantContext;
 use App\Support\BusinessDate;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class PatientBillingController extends Controller
 {
-    public function __construct(private readonly TenantContext $tenant, private readonly EffectiveServicePrice $prices) {}
+    public function __construct(
+        private readonly TenantContext $tenant,
+        private readonly EffectiveServicePrice $prices,
+        private readonly ChargeEmailNotifier $chargeEmail,
+    ) {}
 
     public function appointment(Request $request, Appointment $appointment): JsonResponse
     {
@@ -65,6 +72,7 @@ class PatientBillingController extends Controller
                         'status' => 'CHARGED', 'confirmed_by' => $request->user()->id,
                         'confirmed_at' => now(), 'updated_at' => now(),
                     ]);
+                    $this->chargeEmail->record((int) $existing->id);
                     return DB::connection('center')->table('care_indications')->where('id', $existing->id)->first();
                 }
                 throw ValidationException::withMessages(['service_id' => ['Esta prestación ya fue registrada en la cita.']]);
@@ -82,8 +90,11 @@ class PatientBillingController extends Controller
                 'confirmed_at' => $charge ? now() : null,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
+            if ($charge) $this->chargeEmail->record((int) $id);
             return DB::connection('center')->table('care_indications')->where('id', $id)->first();
         });
+
+        if ($charge) $this->sendChargeEmail((int) $indication->id);
 
         return response()->json(['data' => $indication], 201);
     }
@@ -155,8 +166,10 @@ class PatientBillingController extends Controller
                 'status' => 'CHARGED', 'confirmed_at' => now(),
                 'confirmed_by' => $request->user()->id, 'updated_at' => now(),
             ]);
+            $this->chargeEmail->record((int) $current->id);
             return $db->table('care_indications')->where('id', $current->id)->first();
         });
+        $this->sendChargeEmail((int) $updated->id);
         return response()->json(['data' => $updated]);
     }
 
@@ -322,6 +335,19 @@ class PatientBillingController extends Controller
     private function authorizeStaff(): void
     {
         abort_unless(in_array($this->tenant->centerUser()->role, ['ADMIN', 'RECEPCIONISTA'], true), 403);
+    }
+
+    private function sendChargeEmail(int $chargeId): void
+    {
+        try {
+            $this->chargeEmail->send($chargeId, $this->tenant->medicalCenter());
+        } catch (Throwable $error) {
+            Log::error('No se pudo procesar el correo del cobro.', [
+                'center_id' => $this->tenant->medicalCenter()->id,
+                'charge_id' => $chargeId,
+                'error' => $error->getMessage(),
+            ]);
+        }
     }
 
     private function authorizeAppointment(Request $request, Appointment $appointment): void

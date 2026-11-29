@@ -156,3 +156,7 @@ Core agrega `platform_services` y `platform_service_prices` con vigencias. Cada 
 ## Migraciones de estabilización · 22-11-2026
 
 Center agrega `services.is_shared_exam` (booleano, valor inicial falso), `patient_payments.idempotency_key` y `request_hash` (nulos para pagos antiguos), con índice único `(patient_id, idempotency_key)`. Los datos existentes se conservan. La categoría continúa opcional en la base para filas anteriores; ADMIN debe clasificarla mediante la API antes de vincularla. Se probaron migraciones nuevas y actualización desde esquema anterior con datos representativos en PostgreSQL temporal. Antes de actualizar centros reales, respaldar y reconciliar el registro de migraciones específico de cada centro según `scripts/audit_migration_status.php`; no asumir que `php artisan migrate` puede ejecutarse sin esa revisión. Ver `ESTABILIZACION_2026_11_22.md`.
+
+## Avisos por correo de cobro · 28-11-2026
+
+Cada base Center incorpora `charge_email_notifications` con una fila única por `care_indication_id`, estado de envío, número de intentos, próxima fecha y último error. No se guarda el texto ni el email en esta tabla; el destinatario se lee de la ficha local al enviar. La fila se crea en la misma transacción que convierte la prestación en cargo. La migración nueva no modifica cargos anteriores ni crea avisos retroactivos. Respaldar y auditar el historial de migraciones de **todos** los centros antes de aplicarla; el comando de reintento resuelve cada conexión exclusivamente desde `core.medical_centers`.
