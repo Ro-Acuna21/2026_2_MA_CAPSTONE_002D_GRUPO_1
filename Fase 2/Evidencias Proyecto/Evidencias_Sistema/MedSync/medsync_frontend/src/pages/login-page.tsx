@@ -197,6 +197,11 @@ export function LoginPage({ platform = false }: { platform?: boolean }) {
 
             <CardContent>
               {!platform && (
+                <Button asChild variant="ghost" className="mb-4 w-full">
+                  <Link to="/ingresar">Elegir otro centro</Link>
+                </Button>
+              )}
+              {!platform && (
                 <Button asChild variant="outline" className="mb-5 w-full">
                   <Link to={`${base}/crear-cuenta`}>
                     Crear cuenta de paciente
