@@ -30,6 +30,7 @@ export interface Availability {
 }
 export interface Appointment {
   id: string; organizationId: string; patientId: string; professionalId: string; specialtyId: string; serviceId: string
+  professionalName?: string
   date: string; time: string; end: string; status: AppointmentStatus; source: 'WEB' | 'RECEPCION' | 'DEMO'
   note?: string; overbook: boolean; createdBy: string
 }

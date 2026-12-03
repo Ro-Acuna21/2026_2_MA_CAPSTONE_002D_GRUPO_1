@@ -100,6 +100,10 @@ function mapBackendAppointment(
 
     professionalId: item.professional ? String(item.professional.id) : "",
 
+    professionalName: item.professional
+      ? `${item.professional.first_name} ${item.professional.last_name}`.trim()
+      : undefined,
+
     specialtyId: item.service?.specialty
       ? String(item.service.specialty.id)
       : "",
